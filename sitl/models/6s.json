@@ -1,0 +1,19 @@
+# Same airframe/motors/props, 6S 10000mAh (assumed ~1.35 kg pack)  (estimates, see ../README.md)
+{
+    "mass" : 6.6,              # 5.25 kg dry + 1.35 kg 6S 10Ah
+    "diagonal_size" : 0.75,
+    "refSpd" : 12.0, "refAngle" : 20.0,
+    "refVoltage" : 22.2,
+    "refCurrent" : 42.5,       # hover A: 6.6 kg / 7 g/W = 943 W
+    "refAlt" : 100, "refTempC" : 25,
+    "refBatRes" : 0.015,
+    "maxVoltage" : 25.2,
+    "battCapacityAh" : 10.0,
+    "propExpo" : 0.65,
+    "refRotRate" : 90,
+    "hoverThrOut" : 0.267,     # = 6.6 kg / 24.7 kg max thrust at 25.2 V
+    "pwmMin" : 1094, "pwmMax" : 1934,
+    "spin_min" : 0.15, "spin_max" : 0.95,
+    "disc_area" : 0.586,
+    "num_motors" : 8
+}

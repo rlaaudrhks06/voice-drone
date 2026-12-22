@@ -1,0 +1,19 @@
+# Pixhawk1 octaquad, EL5008M KV~300 x8 coax, 17" props, 4S 2200mAh 45C  (estimates, see ../README.md)
+{
+    "mass" : 5.5,              # kg incl. 4S battery (user)
+    "diagonal_size" : 0.75,    # m, motor-to-motor diagonal (estimate for 17" props)
+    "refSpd" : 12.0, "refAngle" : 20.0,
+    "refVoltage" : 14.8,       # nominal 4S
+    "refCurrent" : 53.0,       # hover A: 5.5 kg / 7 g/W = 786 W
+    "refAlt" : 100, "refTempC" : 25,
+    "refBatRes" : 0.025,
+    "maxVoltage" : 16.8,
+    "battCapacityAh" : 2.2,
+    "propExpo" : 0.65,
+    "refRotRate" : 90,
+    "hoverThrOut" : 0.50,      # = mass / max thrust at full voltage (11.0 kg)
+    "pwmMin" : 1094, "pwmMax" : 1934,
+    "spin_min" : 0.15, "spin_max" : 0.95,
+    "disc_area" : 0.586,       # 4 x 17" discs (coax pairs share a disc)
+    "num_motors" : 8
+}

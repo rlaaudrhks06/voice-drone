@@ -1,0 +1,159 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>voice-drone</title>
+<style>
+  html, body { margin: 0; height: 100%; background: #0b0c0e; color: #f2f2f0; font: 15px/1.5 -apple-system, "Apple SD Gothic Neo", sans-serif; overflow: hidden; }
+  canvas { position: fixed; inset: 0; }
+  header, dl { position: fixed; left: 32px; right: 32px; margin: 0; pointer-events: none; }
+  header { top: 26px; display: flex; justify-content: space-between; align-items: baseline; }
+  h1 { font-size: 20px; font-weight: 600; letter-spacing: -.02em; margin: 0; }
+  #status, dt { color: #a5a7ab; }
+  dl { bottom: 28px; display: flex; flex-wrap: wrap; gap: 14px 52px; align-items: flex-end; }
+  dt { font-size: 14px; }
+  dd { margin: 0; font-size: 26px; line-height: 1.2; font-weight: 550; letter-spacing: -.02em; font-variant-numeric: tabular-nums; min-width: 3.4em; }
+  div:first-child > dd { font-size: 64px; line-height: 1; min-width: 3.1em; }
+  dd.low { color: #ff7a6b; }
+  @media (max-width: 700px) { header, dl { left: 18px; right: 18px; } dl { gap: 10px 26px; } dd { font-size: 20px; } div:first-child > dd { font-size: 46px; } }
+</style>
+<script type="importmap">{ "imports": { "three": "https://cdn.jsdelivr.net/npm/three@0.187.0/build/three.module.js", "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.187.0/examples/jsm/" } }</script>
+</head>
+<body>
+<header><h1>voice-drone</h1><span id="status">연결 대기</span></header>
+<dl>
+  <div><dt>고도</dt><dd id="alt">-</dd></div>
+  <div><dt>속도</dt><dd id="speed">-</dd></div>
+  <div><dt>방향</dt><dd id="yaw">-</dd></div>
+  <div><dt>출발점까지</dt><dd id="home">-</dd></div>
+  <div><dt>스로틀</dt><dd id="thr">-</dd></div>
+  <div><dt>배터리</dt><dd id="batt">-</dd></div>
+</dl>
+<script type="module">
+import * as THREE from 'three';
+import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
+import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
+import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
+
+const BG = 0x0b0c0e;
+const renderer = new THREE.WebGLRenderer({ antialias: true });
+renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
+renderer.shadowMap.enabled = true;
+renderer.toneMapping = THREE.ACESFilmicToneMapping;
+document.body.prepend(renderer.domElement);
+const scene = new THREE.Scene();
+scene.background = new THREE.Color(BG);
+scene.fog = new THREE.Fog(BG, 14, 46);
+scene.environment = new THREE.PMREMGenerator(renderer).fromScene(new RoomEnvironment(), 0.04).texture;
+scene.environmentIntensity = 0.3;
+
+const camera = new THREE.PerspectiveCamera(38, 1, 0.1, 120);
+camera.position.set(4.3, 2.7, 5.2);
+const controls = new OrbitControls(camera, renderer.domElement);
+controls.enableDamping = true; controls.minDistance = 2; controls.maxDistance = 30; controls.maxPolarAngle = 1.75;
+
+// 드론을 따라다니는 조명: 그림자와 바닥 타일의 빛을 만든다
+const key = new THREE.DirectionalLight(0xffffff, 1.1);
+key.castShadow = true; key.shadow.mapSize.set(2048, 2048); key.shadow.radius = 5;
+Object.assign(key.shadow.camera, { left: -4, right: 4, top: 4, bottom: -4, near: 1, far: 80 });
+const pool = new THREE.SpotLight(0xffffff, 0, 0, 0.42, 1, 0);
+scene.add(key, key.target, pool, pool.target);
+
+// 바닥: 1 m 타일. 드론 주변에만 깔고 1 m 단위로 옮긴다
+const N = 81;
+const floor = new THREE.InstancedMesh(new RoundedBoxGeometry(0.95, 0.12, 0.95, 3, 0.05), new THREE.MeshStandardMaterial({ color: 0x17181b, roughness: 0.55, metalness: 0.1 }), N * N);
+const m4 = new THREE.Matrix4();
+for (let i = 0; i < N * N; i++) floor.setMatrixAt(i, m4.makeTranslation(i % N - (N - 1) / 2, -0.06, Math.floor(i / N) - (N - 1) / 2));
+floor.receiveShadow = true; floor.frustumCulled = false; scene.add(floor);
+
+// 기체: 앞 = -Z, 오른쪽 = +X. 팔 4개에 위아래 프로펠러 8개(옥토쿼드)
+const drone = new THREE.Group(); scene.add(drone);
+const mat = (color, roughness, metalness = 0) => new THREE.MeshStandardMaterial({ color, roughness, metalness });
+const carbon = mat(0x24262a, 0.42, 0.35), shell = mat(0xc9cac8, 0.38), metal = mat(0x9a9da2, 0.28, 0.9), dark = mat(0x111214, 0.5, 0.2);
+const add = (geo, material, x, y, z, parent = drone) => { const o = new THREE.Mesh(geo, material); o.position.set(x, y, z); o.castShadow = true; parent.add(o); return o; };
+const cyl = (r1, r2, h, seg = 32) => new THREE.CylinderGeometry(r1, r2, h, seg);
+add(cyl(0.31, 0.31, 0.03, 8), carbon, 0, 0.045, 0).rotation.y = Math.PI / 8;
+add(cyl(0.31, 0.31, 0.03, 8), carbon, 0, -0.045, 0).rotation.y = Math.PI / 8;
+const dome = add(new THREE.SphereGeometry(0.235, 48, 24, 0, Math.PI * 2, 0, Math.PI / 2), shell, 0, 0.06, 0); dome.scale.set(0.95, 0.4, 1.12);
+add(new RoundedBoxGeometry(0.2, 0.11, 0.36, 4, 0.025), dark, 0, -0.12, 0.02);
+add(cyl(0.01, 0.01, 0.13, 12), metal, 0, 0.2, 0.12); add(cyl(0.05, 0.05, 0.02), dark, 0, 0.27, 0.12);
+const lens = add(new THREE.SphereGeometry(0.055, 32, 16), dark, 0, -0.1, -0.24); add(cyl(0.028, 0.028, 0.02), metal, 0, 0, -0.05, lens).rotation.x = Math.PI / 2;
+
+const blade = new THREE.Shape();
+blade.moveTo(0, -0.018); blade.bezierCurveTo(0.09, -0.062, 0.2, -0.042, 0.4, -0.012); blade.quadraticCurveTo(0.415, 0, 0.4, 0.01); blade.bezierCurveTo(0.24, 0.022, 0.1, 0.03, 0, 0.018);
+const bladeGeo = new THREE.ExtrudeGeometry(blade, { depth: 0.007, bevelEnabled: false }).rotateX(-Math.PI / 2);
+const discMat = new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0, side: THREE.DoubleSide, depthWrite: false });
+const props = [];
+for (const deg of [45, 135, -135, -45]) {
+  const a = deg * Math.PI / 180, x = Math.sin(a), z = -Math.cos(a), L = 0.98;
+  const arm = add(cyl(0.026, 0.032, L - 0.14, 20), carbon, x * (L / 2 + 0.05), 0, z * (L / 2 + 0.05));
+  arm.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), new THREE.Vector3(x, 0, z));
+  add(cyl(0.05, 0.05, 0.075), dark, x * L, 0, z * L);
+  const front = Math.abs(deg) < 90; // 앞은 흰색, 뒤는 빨간색 표시등
+  add(new THREE.SphereGeometry(0.017, 16, 12), new THREE.MeshBasicMaterial({ color: front ? 0xffffff : 0xff3b30 }), x * (L + 0.057), 0, z * (L + 0.057));
+  for (const s of [1, -1]) {
+    add(cyl(0.068, 0.068, 0.055), metal, x * L, s * 0.066, z * L);
+    const p = new THREE.Group(); p.position.set(x * L, s * 0.112, z * L); drone.add(p);
+    add(cyl(0.02, 0.026, 0.03), dark, 0, 0, 0, p);
+    for (const r of [0, Math.PI]) add(bladeGeo, dark, 0, 0, 0, p).rotation.y = r;
+    const disc = new THREE.Mesh(new THREE.RingGeometry(0.03, 0.41, 64), discMat); disc.rotation.x = -Math.PI / 2; p.add(disc);
+    props.push({ p, dir: s * (Math.abs(deg) === 45 === (deg > 0) ? 1 : -1) });
+  }
+}
+const SKID = 0.36; // 착륙 다리 높이
+for (const s of [1, -1]) {
+  for (const z of [-0.17, 0.17]) { const leg = add(cyl(0.012, 0.012, 0.34, 12), carbon, s * 0.235, -0.2, z); leg.rotation.z = s * 0.38; }
+  add(cyl(0.016, 0.016, 0.66, 12), carbon, s * 0.3, -SKID + 0.016, 0).rotation.x = Math.PI / 2;
+}
+
+// 비행 경로와 지면까지의 수직선
+const MAX = 6000, path = new THREE.BufferGeometry(), pts = new Float32Array(MAX * 3); let count = 0;
+path.setAttribute('position', new THREE.BufferAttribute(pts, 3)); path.setDrawRange(0, 0);
+const trail = new THREE.Line(path, new THREE.LineBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.75 })); trail.frustumCulled = false; scene.add(trail);
+const plumb = new THREE.Line(new THREE.BufferGeometry().setFromPoints([new THREE.Vector3(), new THREE.Vector3(0, 1, 0)]), new THREE.LineBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.25 })); scene.add(plumb);
+
+const $ = (id) => document.getElementById(id);
+const show = (id, v, digits, unit) => { $(id).textContent = v == null ? '-' : v.toFixed(digits) + unit; };
+const goal = new THREE.Vector3(0, SKID, 0), turn = new THREE.Quaternion(), euler = new THREE.Euler(), step = new THREE.Vector3();
+let spinning = false, spin = 0;
+const es = new EventSource('/events');
+es.onmessage = (e) => {
+  const s = JSON.parse(e.data);
+  $('status').textContent = s.connected ? [s.mode, !s.armed ? '대기 중' : s.alt > 0.5 ? '비행 중' : '시동 걸림'].filter(Boolean).join(', ') : '연결 대기';
+  show('alt', s.alt == null ? null : Math.max(s.alt, 0), 1, ' m'); show('speed', s.speed, 1, ' m/s'); show('thr', s.thr, 0, '%'); show('batt', s.batt, 0, '%');
+  show('yaw', s.yaw == null ? null : (s.yaw * 180 / Math.PI + 360) % 360, 0, '°'); show('home', s.n == null ? null : Math.hypot(s.n, s.e), 1, ' m');
+  $('batt').className = s.batt != null && s.batt < 30 ? 'low' : '';
+  spinning = !!(s.connected && s.armed);
+  goal.set(s.e ?? 0, Math.max(s.alt ?? 0, 0) + SKID, -(s.n ?? 0));
+  if (s.roll != null) turn.setFromEuler(euler.set(s.pitch, -s.yaw, -s.roll, 'YXZ')); // NED -> three
+};
+es.onerror = () => { $('status').textContent = '연결 끊김'; };
+
+function resize() { renderer.setSize(innerWidth, innerHeight); camera.aspect = innerWidth / innerHeight; camera.updateProjectionMatrix(); }
+addEventListener('resize', resize); resize();
+drone.position.copy(goal); controls.target.copy(goal);
+
+let prev = performance.now();
+renderer.setAnimationLoop((now) => {
+  const dt = Math.min((now - prev) / 1000, 0.1), k = 1 - Math.exp(-dt * 8); prev = now;
+  step.copy(drone.position); drone.position.lerp(goal, k); drone.quaternion.slerp(turn, k);
+  step.subVectors(drone.position, step); camera.position.add(step); controls.target.add(step);
+  if (camera.position.y < 0.25) camera.position.y = 0.25;
+  const { x, y, z } = drone.position;
+  floor.position.set(Math.round(x), 0, Math.round(z));
+  key.position.set(x + 2.5, y + 9, z + 2); key.target.position.set(x, 0, z);
+  pool.position.set(x, 22, z); pool.target.position.set(x, 0, z); pool.intensity = 9;
+  plumb.position.set(x, 0, z); plumb.scale.y = Math.max(y - SKID, 0.001);
+  spin += ((spinning ? 1 : 0) - spin) * (1 - Math.exp(-dt * 2));
+  for (const { p, dir } of props) p.rotation.y += dir * spin * dt * 38;
+  discMat.opacity = spin * 0.07;
+  const i = count * 3;
+  if (count < MAX && y > SKID + 0.3 && (!count || Math.hypot(x - pts[i - 3], y - pts[i - 2], z - pts[i - 1]) > 0.15)) {
+    pts.set([x, y, z], i); path.setDrawRange(0, ++count); path.attributes.position.needsUpdate = true;
+  }
+  controls.update(); renderer.render(scene, camera);
+});
+</script>
+</body>
+</html>
